@@ -12,7 +12,7 @@
 #include "ripple.h"
 #include "../../test/reclamation.h"
 
-int ripple_main (int argc, char **argv);
+int shirka_main (int argc, const char **argv);
 
 static size_t allocations;
 static size_t baseline;
@@ -89,6 +89,7 @@ char *ripple_read_line (const char *prompt, enum ripple_input *status)
 
 int main (void)
 {
+	const char *argv[] = {"shirka", "ripple.shk", NULL};
 	size_t retained;
 	char path[] = "/tmp/ripple-nul-XXXXXX";
 	const char source[] = "999 puts\0abort";
@@ -106,7 +107,7 @@ int main (void)
 		submission = -1;
 		cycle = 0;
 		ripple_interrupt = ripple_stop = 0;
-		assert(ripple_main(1, NULL) == EXIT_FAILURE);
+		assert(shirka_main(2, argv) == EXIT_FAILURE);
 		if (i)
 			assert(allocations == retained);
 		retained = allocations;

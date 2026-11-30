@@ -13,10 +13,13 @@ on its own stack. Native code has no hidden current submission or command name.
 Shirka operations. `/exit` produces the false loop condition; it needs no native
 stop operation. Adding a command requires editing only `ripple.shk`.
 
-Eight private intrinsics are available to the controller:
+The Readline-enabled interpreter exposes these native capabilities:
 
 | Intrinsic | Stack effect | Native responsibility |
 | --- | --- | --- |
+| `ripple/open` | `prelude-instructions --` | Create a session, evaluate its bootstrap, and activate the terminal. |
+| `ripple/close` | `-- interactive?` | Restore the terminal and release the session. |
+| `ripple/color?` | `-- Boolean` | Query the active terminal color policy. |
 | `ripple/read-line` | `prompt -- text status` | One editor/stream read; status is `:line`, `:cancel`, `:eof`, `:invalid`, or `:error` (unrecoverable input failure). |
 | `ripple/parse` | `text -- instructions status` | Actual parser; `:ready`, `:more`, or `:invalid`. Non-ready results carry an empty instruction list. |
 | `ripple/execute` | `instructions -- success?` | Consume instructions and execute on the persistent user stack, catching errors and unwinding unfinished calls. |
@@ -26,8 +29,9 @@ Eight private intrinsics are available to the controller:
 | `ripple/clear-stack` | `--` | Destroy session stack values safely. |
 | `ripple/history` | `text --` | Store a completed submission through Readline; no-op in stream mode. |
 
-`ripple/color?` is an ordinary Boolean binding set once at startup. Inspection
-returns data independently of presentation policy.
+Registration does not open a session or change terminal settings. The script
+activates these capabilities explicitly. Inspection and execution without an
+open session raise catchable errors. File parsing is independent of a session.
 
 The controller chooses when to parse, continue reading, record history, evaluate,
 print, or stop. `ripple/stack` numbers and prints the returned descriptions using
@@ -36,7 +40,7 @@ the controller must not take ownership of the session stack. The self-hosted
 `ripple/load` composes file parsing with session execution; native file access
 does not decide whether to execute its result. Prompt inspection stays
 native so refreshing it never clones the user's values. Prompt assembly and
-highlighting live in `highlight.shk`; the host explicitly loads `lib/ansi.shk`
+highlighting live in `highlight.shk`; the script explicitly loads `lib/ansi.shk`
 into the controller. It is not implicitly loaded into the user session.
 
 Text assembly uses ordinary Shirka lists and the existing `++` operation. This
@@ -54,8 +58,8 @@ cover flat builders, not evaluation, captures, ANSI styling, or the whole REPL.
 From the repository root:
 
 ```sh
-make ripple
-utils/ripple/ripple
+make
+./shirka ripple.shk
 ```
 
 Initial support is Unix-like systems; tested on macOS with GNU Readline 8.3.
@@ -69,12 +73,34 @@ make ripple RIPPLE_CPPFLAGS=-I/opt/readline/include \
   RIPPLE_LIBS='-L/opt/readline/lib -lreadline -lm'
 ```
 
-The normal `make` interpreter target does not depend on Readline. The host embeds
-this checkout's resource path at build time so launching from another directory
-works. Moving the checkout requires rebuilding ripple. This is not an installed
-system-wide runtime yet.
+The default `shirka` executable links GNU Readline and registers Ripple's native
+capabilities. It runs `ripple.shk` through the same file-evaluation path as any
+other script. Following `examples/repl.shk`, Ripple defines supporting operations
+followed by a small main section. `ripple/loop` carries pending text and success;
+`ripple/run` parses the user's prelude, opens the session, runs the loop, closes
+it, and reports stream failure through ordinary `abort`.
 
-Readline is GPL-licensed. Linking a distributed ripple executable has GPL
+Run from the repository root, as for other Shirka programs using `with`. There
+is no embedded checkout path. `make ripple` also creates a compatibility launcher
+at `utils/ripple/ripple`; it changes to the repository root and invokes
+`./shirka ripple.shk`. There is no separate C executable for Ripple.
+
+To build without Readline or Ripple capabilities:
+
+```sh
+make clean
+make WITH_RIPPLE=0
+```
+
+Clean and rebuild when switching variants. The core-only variant supports other
+Shirka programs but cannot run Ripple. Ordinary programs in the default build
+do not activate terminal/history handling unless they call `ripple/open`.
+The interpreter releases an active session on uncaught script errors too.
+Closing also restores the previous signal handlers, so ordinary code after a
+session keeps its normal interruption behavior. The terminal tests exercise
+opening twice and cleanup after an uncaught controller error in arbitrary scripts.
+
+Readline is GPL-licensed. Linking a distributed Readline-enabled executable has GPL
 obligations; the Shirka source remains MIT-licensed. No third-party source is
 vendored here. Readline's own license is authoritative for redistribution.
 
@@ -175,7 +201,7 @@ invocation scopes; ripple no longer appends a private trailing literal to force
 a continuation. This does not provide general proper tail calls: recursion
 through self-hosted `if` can still exhaust the C stack.
 
-The controller uses its own stack/environment, inaccessible to submitted code.
+The script uses the ordinary interpreter environment as its controller. User\nsubmissions run in a separate session and cannot access the controller stack.
 On exit, session and controller stacks, scopes, pending ASTs, and input buffers
 are freed. Intentional global symbol interning remains unchanged.
 
@@ -261,7 +287,7 @@ through power loss. Simultaneous sessions still use last-writer-wins behavior.
 ## Streams and tests
 
 ```sh
-printf '2\n3\n+ puts\n' | utils/ripple/ripple
+printf '2\n3\n+ puts\n' | ./shirka ripple.shk
 make test-ripple
 make test-input
 make test
@@ -283,7 +309,7 @@ plain stream output, `NO_COLOR`, and the absence of color bytes in stored histor
 The existing
 allocation-counter test also exercises 100 successful and failing submissions
 against one persistent environment. `test-ripple` also runs
-`test-ripple-reclamation`: it drives the actual controller and host through 100
+`test-ripple-reclamation`: it drives the ordinary interpreter and root script through 100
 cycles of successful, failing, and multiline submissions in each of two sessions,
 with periodic binding inspection, checking stable interpreter allocations and
 session scope/frame boundaries.

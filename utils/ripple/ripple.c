@@ -5,10 +5,6 @@
 #include "ripple.h"
 #include "../../hashmap.h"
 
-#ifndef RIPPLE_HOME
-#define RIPPLE_HOME "."
-#endif
-
 struct ripple ripple;
 volatile sig_atomic_t ripple_interrupt;
 volatile sig_atomic_t ripple_stop;
@@ -59,6 +55,12 @@ static skO *text_new (const char *text)
 	return list;
 }
 
+static void require_session (skE *env)
+{
+	if (!ripple.session)
+		skE_error(env, "ripple: no session is open");
+}
+
 /* Own instructions; recover on the actual session stack, never try's. */
 static int evaluate (skO *list)
 {
@@ -83,11 +85,13 @@ static int evaluate (skO *list)
 /* prompt -- text :line|:cancel|:eof|:invalid|:error */
 static skO *read_line (skE *env)
 {
-	char *prompt = text_pop(env);
+	char *prompt;
 	enum ripple_input status;
 	char *text;
 	const char *names[] = {"line", "cancel", "eof", "invalid", "error"};
 
+	require_session(env);
+	prompt = text_pop(env);
 	text = ripple_read_line(prompt, &status);
 	free(prompt);
 	skE_stackPush(env, text_new(text));
@@ -113,6 +117,7 @@ static skO *parse (skE *env)
 /* instructions -- success? */
 static skO *execute (skE *env)
 {
+	require_session(env);
 	skE_checkType(env, skE_stackPeek(env, 0), SKO_LIST);
 	skE_stackPush(env, skO_boolean_new(evaluate(skE_stackPop(env))));
 	return NULL;
@@ -123,12 +128,14 @@ static skO *parse_file (skE *env)
 {
 	char *path = text_pop(env);
 	skO *list;
+	skE *reader = skE_new();
 
-	if (setjmp(ripple.session->jmp))
+	if (setjmp(reader->jmp))
 		list = NULL;
 	else
-		list = skO_loadParse(ripple.session, path);
+		list = skO_loadParse(reader, path);
 
+	skE_free(reader);
 	free(path);
 	skE_stackPush(env, list ? list : skO_list_new());
 	skE_stackPush(env, skO_boolean_new(list != NULL));
@@ -148,7 +155,7 @@ static int view_limit (skE *env, size_t depth, int maximum)
 /* count width depth -- descriptions omitted?; never copies values. */
 static skO *stack_view (skE *env)
 {
-	skO *node = ripple.session->stack;
+	skO *node;
 	skO *list;
 	skO **tail;
 	char value[512];
@@ -157,6 +164,8 @@ static skO *stack_view (skE *env)
 	int width = view_limit(env, 1, 511);
 	int limit = view_limit(env, 2, 256);
 
+	require_session(env);
+	node = ripple.session->stack;
 	list = skO_list_new();
 	list->scope = skL_new(NULL);
 	tail = &list->data.list;
@@ -242,6 +251,7 @@ static skO *bindings (skE *env)
 	int found = 1;
 	int i;
 
+	require_session(env);
 	view.depth = view_limit(env, 0, 6);
 	view.width = view_limit(env, 1, 511);
 	view.count = view_limit(env, 2, 256);
@@ -284,7 +294,7 @@ static skO *bindings (skE *env)
 
 static skO *clear_stack (skE *env)
 {
-	(void)env;
+	require_session(env);
 	while (ripple.session->stack)
 		skO_free(skE_stackPop(ripple.session));
 	return NULL;
@@ -300,54 +310,66 @@ static skO *remember (skE *env)
 	return NULL;
 }
 
-int main (int argc, char **argv)
+/* Closing is also safe after a controller error or a partially opened session. */
+void ripple_free (void)
 {
-	skE *control;
-	volatile int status = EXIT_SUCCESS;
-
-	(void)argv;
-	if (argc != 1) {
-		fprintf(stderr, "Usage: ripple (or pipe Shirka input into ripple)\n");
-		return EXIT_FAILURE;
+	if (ripple.session) {
+		ripple_terminal_free();
+		skE_free(ripple.session);
+		memset(&ripple, 0, sizeof(ripple));
 	}
+}
+
+/* Prelude instructions -- ; activation is requested by Shirka, never by filename. */
+static skO *open_session (skE *env)
+{
+	skO *prelude = skE_stackPeek(env, 0);
+
+	skE_checkType(env, prelude, SKO_LIST);
+	if (ripple.session)
+		skE_error(env, "ripple: a session is already open");
 	ripple.session = skE_new();
 	skE_init(ripple.session);
-	control = skE_new();
-	skE_init(control);
-	if (setjmp(control->jmp)) {
-		status = EXIT_FAILURE;
-	} else {
-		skE_execList(control, skO_loadParse(control, RIPPLE_HOME "/lib/prelude.shk"), 0);
-		skE_execList(control, skO_loadParse(control, RIPPLE_HOME "/lib/ansi.shk"), 0);
-		if (setjmp(ripple.session->jmp)) {
-			status = EXIT_FAILURE;
-		} else {
-			skE_execList(ripple.session,
-				skO_loadParse(ripple.session, RIPPLE_HOME "/lib/prelude.shk"), 0);
-			skE_scopePush(ripple.session);
-			ripple.scope = ripple.session->scope;
-			ripple.session->interrupt = &ripple_interrupt;
-			ripple_terminal_init();
-			skE_defNative(control, "ripple/read-line", read_line);
-			skE_defNative(control, "ripple/parse", parse);
-			skE_defNative(control, "ripple/execute", execute);
-			skE_defNative(control, "ripple/parse-file", parse_file);
-			skE_defNative(control, "ripple/stack-view", stack_view);
-			skE_defNative(control, "ripple/clear-stack", clear_stack);
-			skE_defNative(control, "ripple/history", remember);
-			skE_defNative(control, "ripple/bindings", bindings);
-			skE_defObject(control, skO_quoted_symbol_new("ripple/color?"),
-				skO_boolean_new(ripple.color));
-			skE_execList(control, skO_loadParse(control, RIPPLE_HOME "/utils/ripple/highlight.shk"), 0);
-			skE_execList(control, skO_loadParse(control, RIPPLE_HOME "/utils/ripple/ripple.shk"), 0);
-			/* The controller leaves its accumulated success flag on top. */
-			skE_checkType(control, skE_stackPeek(control, 0), SKO_BOOLEAN);
-			if (!ripple.interactive && !control->stack->data.boolean)
-				status = EXIT_FAILURE;
-		}
+	ripple.scope = ripple.session->scope;
+	ripple_interrupt = ripple_stop = 0;
+	if (!evaluate(skE_stackPop(env))) {
+		ripple_free();
+		skE_error(env, "ripple: could not initialize session");
 	}
-	ripple_terminal_free();
-	skE_free(control);
-	skE_free(ripple.session);
-	return status;
+	skE_scopePush(ripple.session);
+	ripple.scope = ripple.session->scope;
+	ripple.session->interrupt = &ripple_interrupt;
+	ripple_terminal_init();
+	return NULL;
+}
+
+/* -- interactive?; the script decides how failures affect its exit status. */
+static skO *close_session (skE *env)
+{
+	int interactive = ripple.interactive;
+
+	ripple_free();
+	skE_stackPush(env, skO_boolean_new(interactive));
+	return NULL;
+}
+
+static skO *color (skE *env)
+{
+	skE_stackPush(env, skO_boolean_new(ripple.color));
+	return NULL;
+}
+
+void ripple_register (skE *env)
+{
+	skE_defNative(env, "ripple/open", open_session);
+	skE_defNative(env, "ripple/close", close_session);
+	skE_defNative(env, "ripple/color?", color);
+	skE_defNative(env, "ripple/read-line", read_line);
+	skE_defNative(env, "ripple/parse", parse);
+	skE_defNative(env, "ripple/execute", execute);
+	skE_defNative(env, "ripple/parse-file", parse_file);
+	skE_defNative(env, "ripple/stack-view", stack_view);
+	skE_defNative(env, "ripple/clear-stack", clear_stack);
+	skE_defNative(env, "ripple/history", remember);
+	skE_defNative(env, "ripple/bindings", bindings);
 }

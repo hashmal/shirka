@@ -24,6 +24,9 @@ extern struct ripple ripple;
 extern volatile sig_atomic_t ripple_interrupt;
 extern volatile sig_atomic_t ripple_stop;
 
+void ripple_register (skE *env);
+void ripple_free (void);
+
 void ripple_terminal_init (void);
 void ripple_terminal_free (void);
 char *ripple_read_line (const char *prompt, enum ripple_input *status);

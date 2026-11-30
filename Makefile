@@ -1,5 +1,17 @@
 CFLAGS+=-std=c99 -pedantic -Wall -Wextra -Wdeclaration-after-statement
 
+# The default interpreter can run ripple.shk; use WITH_RIPPLE=0 for the core only.
+WITH_RIPPLE ?= 1
+READLINE_PREFIX ?= $(firstword $(wildcard /opt/homebrew/opt/readline /usr/local/opt/readline))
+RIPPLE_CPPFLAGS ?= $(if $(READLINE_PREFIX),-I$(READLINE_PREFIX)/include)
+RIPPLE_LIBS ?= $(if $(READLINE_PREFIX),-L$(READLINE_PREFIX)/lib) -lreadline -lm
+SHIRKA_LIBS = -lm
+ifeq ($(WITH_RIPPLE),1)
+SHIRKA_RIPPLE = utils/ripple/ripple.c utils/ripple/terminal.c
+SHIRKA_CPPFLAGS = -DSK_RIPPLE $(RIPPLE_CPPFLAGS)
+SHIRKA_LIBS = $(RIPPLE_LIBS)
+endif
+
 shirka: Makefile
 env.o: env.c intrinsics.c shirka.h hashmap.h
 objects.o: objects.c shirka.h
@@ -7,8 +19,8 @@ scope.o: scope.c shirka.h hashmap.h
 hashmap.o: hashmap.c hashmap.h shirka.h
 parser.o: parser.c shirka.h
 
-shirka: shirka.c shirka.h env.o objects.o parser.o scope.o hashmap.o intrinsics.c
-	$(CC) $(CFLAGS) -o shirka shirka.c env.o objects.o parser.o scope.o hashmap.o
+shirka: shirka.c shirka.h env.o objects.o parser.o scope.o hashmap.o intrinsics.c $(SHIRKA_RIPPLE) utils/ripple/ripple.h
+	$(CC) $(CFLAGS) $(SHIRKA_CPPFLAGS) -o shirka shirka.c env.o objects.o parser.o scope.o hashmap.o $(SHIRKA_RIPPLE) $(SHIRKA_LIBS)
 
 .PHONY: clean test test-reclamation test-harness
 
@@ -77,18 +89,13 @@ test-harness: shirka
 	$(CC) $(CFLAGS) test/harness.c -o "$$build_dir/test"; \
 	"$$build_dir/test"
 
-# GNU Readline is used only by ripple. Override these on other installations.
-READLINE_PREFIX ?= $(firstword $(wildcard /opt/homebrew/opt/readline /usr/local/opt/readline))
-RIPPLE_CPPFLAGS ?= $(if $(READLINE_PREFIX),-I$(READLINE_PREFIX)/include)
-RIPPLE_LIBS ?= $(if $(READLINE_PREFIX),-L$(READLINE_PREFIX)/lib) -lreadline -lm
-
+# Compatibility launcher; the implementation is the ordinary root script.
 .PHONY: ripple
-ripple: utils/ripple/ripple
+ripple: shirka utils/ripple/ripple
 
-utils/ripple/ripple: utils/ripple/ripple.c utils/ripple/terminal.c utils/ripple/ripple.h utils/ripple/ripple.shk utils/ripple/highlight.shk lib/ansi.shk env.o objects.o parser.o scope.o hashmap.o
-	$(CC) $(CFLAGS) $(RIPPLE_CPPFLAGS) -DRIPPLE_HOME='"$(CURDIR)"' \
-		-o $@ utils/ripple/ripple.c utils/ripple/terminal.c \
-		env.o objects.o parser.o scope.o hashmap.o $(RIPPLE_LIBS)
+utils/ripple/ripple: Makefile
+	@printf '%s\n' '#!/bin/sh' 'cd "$$(dirname "$$0")/../.." || exit 1' 'exec ./shirka ripple.shk' > $@
+	chmod +x $@
 
 .PHONY: test-ripple test-ripple-reclamation
 test-ripple: ripple test-ripple-reclamation
@@ -109,8 +116,9 @@ test-ripple-reclamation:
 			-Dmalloc=sk_test_alloc -Dfree=sk_test_free \
 			-c $$source.c -o "$$build_dir/$$source.o"; \
 	done; \
-	$(CC) $(CFLAGS) -Dmain=ripple_main -DRIPPLE_HOME='"$(CURDIR)"' \
-		-c utils/ripple/ripple.c -o "$$build_dir/ripple.o"; \
+	$(CC) $(CFLAGS) -c utils/ripple/ripple.c -o "$$build_dir/ripple.o"; \
+	$(CC) $(CFLAGS) -DSK_RIPPLE -Dmain=shirka_main \
+		-c shirka.c -o "$$build_dir/shirka.o"; \
 	$(CC) $(CFLAGS) -I. utils/ripple/reclamation.c "$$build_dir/"*.o \
 		-lm -o "$$build_dir/test"; \
 	if ! "$$build_dir/test" > "$$build_dir/result" 2>&1; then \

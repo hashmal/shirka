@@ -21,6 +21,9 @@ static int history_directory = -1;
 static int initialized;
 static struct termios original_terminal;
 static int saved_terminal;
+static const int signals[] = {SIGINT, SIGTERM, SIGHUP};
+static struct sigaction previous_signals[3];
+static unsigned saved_signals;
 
 static void signal_handler (int signal_number)
 {
@@ -155,6 +158,7 @@ static void history_save (void)
 void ripple_terminal_init (void)
 {
 	struct sigaction action;
+	int i;
 
 	ripple.interactive = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) &&
 		getenv("TERM") && strcmp(getenv("TERM"), "dumb");
@@ -162,9 +166,9 @@ void ripple_terminal_init (void)
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = signal_handler;
 	sigemptyset(&action.sa_mask);
-	sigaction(SIGINT, &action, NULL);
-	sigaction(SIGTERM, &action, NULL);
-	sigaction(SIGHUP, &action, NULL);
+	for (i = 0; i < 3; i++)
+		if (sigaction(signals[i], &action, &previous_signals[i]) == 0)
+			saved_signals |= 1u << i;
 	if (ripple.interactive) {
 		saved_terminal = tcgetattr(STDIN_FILENO, &original_terminal) == 0;
 		rl_readline_name = "ripple";
@@ -180,6 +184,8 @@ void ripple_terminal_init (void)
 
 void ripple_terminal_free (void)
 {
+	int i;
+
 	if (initialized && ripple.interactive) {
 		history_save();
 		clear_history();
@@ -191,6 +197,10 @@ void ripple_terminal_free (void)
 	if (history_directory >= 0)
 		close(history_directory);
 	history_directory = -1;
+	for (i = 0; i < 3; i++)
+		if (saved_signals & (1u << i))
+			sigaction(signals[i], &previous_signals[i], NULL);
+	saved_signals = 0;
 	initialized = saved_terminal = 0;
 }
 

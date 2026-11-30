@@ -77,8 +77,10 @@ exit status. Expected-error assertions can still emit diagnostics on stderr.
 
 Interactive session (ripple)
 ----------------------------
-`make ripple` builds `utils/ripple/ripple`, a persistent interactive REPL.
-Only this optional target requires GNU Readline. Editing, multiline input,
+Run the persistent REPL with `./shirka ripple.shk` after `make`. The default
+build requires GNU Readline; use `make clean` followed by `make WITH_RIPPLE=0`
+for a core-only interpreter. `make ripple` also creates the compatibility
+launcher `utils/ripple/ripple`. Editing, multiline input,
 history, commands, recovery behavior, and licensing/build implications are
 documented in `utils/ripple/README.md`. Run `make test-ripple` for its C and
 pseudo-terminal checks. The original `examples/repl.shk` is still available.

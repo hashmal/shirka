@@ -4,6 +4,9 @@
 #include <stdio.h>
 
 #include "shirka.h"
+#ifdef SK_RIPPLE
+#include "utils/ripple/ripple.h"
+#endif
 
 int main (int argc, char const *argv[])
 {
@@ -13,16 +16,22 @@ int main (int argc, char const *argv[])
 
 	if (setjmp(env->jmp)) {
 		printf("Panic mode was set. Aborting.\n");
+#ifdef SK_RIPPLE
+		ripple_free();
+#endif
 		skE_free(env);
-		exit(EXIT_FAILURE);
+		return EXIT_FAILURE;
 	}
 
 	if (argc != 2) {
 		puts("Wrong number of command line arguments.");
 		skE_free(env);
-		exit(EXIT_FAILURE);
+		return EXIT_FAILURE;
 	}
 
+#ifdef SK_RIPPLE
+	ripple_register(env);
+#endif
 	ast = skO_loadParse(env, "lib/prelude.shk");
 	skE_execList(env, ast, 0);
 
@@ -32,6 +41,9 @@ int main (int argc, char const *argv[])
 	if (env->stack)
 		printf("WARNING! Stack non empty upon exit.\n");
 
+#ifdef SK_RIPPLE
+	ripple_free();
+#endif
 	skE_free(env);
 	return 0;
 }

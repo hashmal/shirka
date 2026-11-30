@@ -26,6 +26,7 @@ static int terminal;
 static pid_t child;
 static int tty_session;
 static int colors;
+static const char *program = "ripple.shk";
 static char state_path[] = "/tmp/ripple-test-XXXXXX";
 
 static void expect (const char *text)
@@ -111,12 +112,13 @@ static void start (int interactive, const char *input)
 			close(pipe_out[0]); close(pipe_out[1]);
 		}
 		alarm(60);
-		execl("utils/ripple/ripple", "ripple", (char *)NULL);
+		execl("./shirka", "shirka", program, (char *)NULL);
 		_exit(127);
 	}
-	if (interactive)
-		expect_prompt("");
-	else {
+	if (interactive) {
+		if (!strcmp(program, "ripple.shk"))
+			expect_prompt("");
+	} else {
 		close(pipe_in[0]); close(pipe_out[1]);
 		terminal = pipe_out[0];
 		assert(write(pipe_in[1], input, strlen(input)) == (ssize_t)strlen(input));
@@ -143,7 +145,10 @@ static void finish (int status)
 			break;
 	}
 	assert(waitpid(child, &result, 0) == child);
-	assert(WIFEXITED(result) && WEXITSTATUS(result) == status);
+	if (status < 0)
+		assert(WIFSIGNALED(result) && WTERMSIG(result) == -status);
+	else
+		assert(WIFEXITED(result) && WEXITSTATUS(result) == status);
 	if (tty_session) {
 		assert(tcgetattr(terminal, &settings) == 0);
 		assert((settings.c_lflag & (ICANON | ECHO)) == (ICANON | ECHO));
@@ -447,6 +452,27 @@ send_text("12 34\033b5\n"); expect_prompt("3 12 534 ");
 	send_text("\004"); finish(0);
 	assert(lstat(history, &info) == 0 && S_ISFIFO(info.st_mode));
 	unlink(history);
+	/* These capabilities also compose in scripts with arbitrary filenames. */
+	file = fopen(load_path, "w"); assert(file);
+	fputs("\"lib/prelude.shk\" ripple/parse-file not [abort] !? ripple/open "
+		"\"6 7 + puts\" ripple/parse << ripple/execute << ripple/close << "
+		"\"lib/prelude.shk\" ripple/parse-file not [abort] !? ripple/open "
+		"\"8 9 + puts\" ripple/parse << ripple/execute << ripple/close <<", file);
+	fclose(file);
+	program = load_path;
+	start(0, ""); expect("13\n17\n"); finish(0);
+	file = fopen(load_path, "w"); assert(file);
+	fputs("1 100 3 ripple/stack-view", file); fclose(file);
+	start(0, ""); expect("no session is open"); finish(1);
+	file = fopen(load_path, "w"); assert(file);
+	fputs("[] ripple/open \"CONTROL READY\" puts abort", file); fclose(file);
+	start(1, NULL); expect("CONTROL READY"); finish(1);
+	file = fopen(load_path, "w"); assert(file);
+	fputs("[] ripple/open ripple/close << \"CLOSED\" puts [spin] => spin spin", file);
+	fclose(file);
+	start(1, NULL); expect("CLOSED");
+	assert(kill(child, SIGINT) == 0); finish(-SIGINT);
+	program = "ripple.shk";
 	unlink(load_path);
 	snprintf(history, sizeof(history), "%s/ripple", state_path);
 	rmdir(history); rmdir(state_path);
