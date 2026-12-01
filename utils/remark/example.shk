@@ -1,0 +1,7 @@
+-- A default prompt.
+(-> prompt) "> "
+
+-- `value .. Boolean`
+--
+-- Test for an empty list.
+[length? 0 = >< <<] => empty?

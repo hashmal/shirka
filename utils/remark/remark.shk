@@ -1,0 +1,15 @@
+-- Entry .. ; the scanner returns kind, name, line, byte column, and Markdown.
+(=> remark/entry)
+  [ uncons -> kind
+    uncons -> name
+    uncons -> line
+    uncons -> column
+    uncons -> markdown <<
+    "## `" print name print "`" puts
+    "" puts
+    kind print " · stdin:" print line print ":" print column puts
+    "" puts
+    markdown print
+    "" puts ]
+
+remark/read [ remark/entry ] each

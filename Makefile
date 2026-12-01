@@ -19,8 +19,8 @@ scope.o: scope.c shirka.h hashmap.h
 hashmap.o: hashmap.c hashmap.h shirka.h
 parser.o: parser.c shirka.h
 
-shirka: shirka.c shirka.h env.o objects.o parser.o scope.o hashmap.o intrinsics.c $(SHIRKA_RIPPLE) utils/ripple/ripple.h
-	$(CC) $(CFLAGS) $(SHIRKA_CPPFLAGS) -o shirka shirka.c env.o objects.o parser.o scope.o hashmap.o $(SHIRKA_RIPPLE) $(SHIRKA_LIBS)
+shirka: shirka.c shirka.h env.o objects.o parser.o scope.o hashmap.o intrinsics.c utils/remark/source.c $(SHIRKA_RIPPLE) utils/ripple/ripple.h
+	$(CC) $(CFLAGS) $(SHIRKA_CPPFLAGS) -o shirka shirka.c env.o objects.o parser.o scope.o hashmap.o utils/remark/source.c $(SHIRKA_RIPPLE) $(SHIRKA_LIBS)
 
 .PHONY: clean test test-reclamation test-harness
 
@@ -28,13 +28,34 @@ clean:
 	rm -f *.o
 	rm -f shirka utils/ripple/ripple
 
-test: shirka test-input test-harness test-hashmap test-lexical-no-tail
+test: shirka test-input test-harness test-hashmap test-lexical-no-tail test-remark
 	./shirka test/parser.shk
 	./shirka test/operations.shk
 	./shirka test/ansi.shk
 	./shirka test/ripple-highlight.shk
 	./shirka test/lexical.shk
 	./shirka test/stack-fields.shk
+
+.PHONY: test-remark
+test-remark: shirka
+	@set -e; \
+	build_dir=$$(mktemp -d); \
+	trap 'rm -rf "$$build_dir"' 0; \
+	./shirka utils/remark/remark.shk < test/fixtures/remark.shk > "$$build_dir/out" 2> "$$build_dir/err"; \
+	diff -u test/fixtures/remark.md "$$build_dir/out"; \
+	diff -u test/fixtures/remark.err "$$build_dir/err"; \
+	printf '%s\r\n' '-- Café' '(-> x) 1' | ./shirka utils/remark/remark.shk > "$$build_dir/out"; \
+	printf '## `x`\n\nreserve · stdin:2:1\n\nCafé\n\n' | diff -u - "$$build_dir/out"; \
+	for source in '[ : ]' '(=> pending)' '\000'; do \
+		if printf '%b\n' "-- Early" "1 -> early" "$$source" | \
+			./shirka utils/remark/remark.shk > "$$build_dir/out" 2> "$$build_dir/err"; then exit 1; fi; \
+		test ! -s "$$build_dir/out"; \
+		test -s "$$build_dir/err"; \
+	done; \
+	awk 'BEGIN { for (i = 0; i < 257; i++) printf "["; for (i = 0; i < 257; i++) printf "]" }' > "$$build_dir/deep"; \
+	if ./shirka utils/remark/remark.shk < "$$build_dir/deep" > "$$build_dir/out" 2> "$$build_dir/err"; then exit 1; fi; \
+	test ! -s "$$build_dir/out"; \
+	test -s "$$build_dir/err"
 
 .PHONY: test-input
 test-input: env.o objects.o parser.o scope.o hashmap.o
@@ -51,7 +72,7 @@ test-lexical-no-tail:
 	build_dir=$$(mktemp -d); \
 	trap 'rm -rf "$$build_dir"' 0; \
 	$(CC) $(CFLAGS) -DSK_NO_TAIL -I. shirka.c env.c objects.c parser.c \
-		scope.c hashmap.c -lm -o "$$build_dir/shirka"; \
+		scope.c hashmap.c utils/remark/source.c -lm -o "$$build_dir/shirka"; \
 	"$$build_dir/shirka" test/lexical.shk; \
 	"$$build_dir/shirka" test/stack-fields.shk
 
@@ -117,6 +138,7 @@ test-ripple-reclamation:
 			-c $$source.c -o "$$build_dir/$$source.o"; \
 	done; \
 	$(CC) $(CFLAGS) -c utils/ripple/ripple.c -o "$$build_dir/ripple.o"; \
+	$(CC) $(CFLAGS) -c utils/remark/source.c -o "$$build_dir/source.o"; \
 	$(CC) $(CFLAGS) -DSK_RIPPLE -Dmain=shirka_main \
 		-c shirka.c -o "$$build_dir/shirka.o"; \
 	$(CC) $(CFLAGS) -I. utils/ripple/reclamation.c "$$build_dir/"*.o \

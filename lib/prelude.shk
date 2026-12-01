@@ -11,29 +11,35 @@
 -- common, convenient abstractions.
 
 ------------------------------------------------------------------------------
+
+-- `value .. value value`
+--
+-- Duplicate the top value.
 (=> >>)
--- Expected: .. Object
--- Duplicate the object.
   [ -> x x <- x ]
 
 ------------------------------------------------------------------------------
-(=> <<)
--- Expected: .. Object
+
+-- `.. value`
+--
 -- Drop the object.
+(=> <<)
   [ -> x ]
 
 ------------------------------------------------------------------------------
+
 (=> ><)
--- Expected: .. Object Object
+-- `.. Object Object`
 -- Swap the two objects.
   [ -> x -> y <- x <- y ]
 
 ------------------------------------------------------------------------------
+
+-- `condition branches .. results...`
+--
+-- Execute the first branch when the condition is true, or the second branch
+-- when it is false. The list must contain exactly two branch lists.
 (=> if)
--- Expected: .. Boolean List
--- The list must contain exactly two other lists. The first one is executed
--- if the boolean is TRUE, and the second one is executed if the boolean is
--- FALSE
   [ uncons -> iftrue
     uncons -> iffalse
     <<
@@ -42,11 +48,12 @@
     cond not iffalse !? ]
 
 ------------------------------------------------------------------------------
+
+-- `condition body .. results...`
+--
+-- Execute the body while the condition list leaves true on the stack.
+-- The loop consumes each condition result.
 (=> while)
--- Expected: .. List List
--- Take a first list which when executed leaves a boolean object on the stack.
--- Take a second list that is executed as long as the first list leaves TRUE
--- on the stack.
   [ => $while/cond
     => $while/op
     (=> tail)
@@ -54,6 +61,7 @@
     tail ]
 
 ------------------------------------------------------------------------------
+
 (=> times)
 -- Expected: .. List Number
 -- Execute the list a number of times.
@@ -67,6 +75,7 @@
     << ]
 
 ------------------------------------------------------------------------------
+
 (=> each)
 -- Expected: .. List List
 -- Execute the first list with a single element from the second list available
@@ -81,6 +90,7 @@
     << ]
 
 ------------------------------------------------------------------------------
+
 (=> reverse)
 -- Expected: .. List
 -- Reverse the order of the elements in the list.
@@ -94,6 +104,7 @@
       << ]
 
 ------------------------------------------------------------------------------
+
 (=> gets)
 -- Expected: ..
 -- Read the standard input stream until a new line is met. Put a list of
@@ -107,6 +118,7 @@
             [ cons reverse FALSE ] ] ] ]
 
 ------------------------------------------------------------------------------
+
 (=> get-value)
 -- Expected: ..
 -- Read the standard input stream until a new line is met. Parse the collected
@@ -119,6 +131,7 @@
         [ abort        ] ] ]
 
 ------------------------------------------------------------------------------
+
 (=> puts)
 -- Expected: .. Object
 -- Print a string representation of the object on the standard output stream,
@@ -126,16 +139,19 @@
   [ print '\n print ]
 
 ------------------------------------------------------------------------------
+
 (=> <=)
 -- Expected .. Number Number
   [ > not ]
 
 ------------------------------------------------------------------------------
+
 (=> >=)
 -- Expected .. Number Number
   [ < not ]
 
 ------------------------------------------------------------------------------
+
 (=> fold)
 -- Expected: .. List List Number
   [ -> seed => $fold/op
@@ -145,16 +161,19 @@
     [ $fold/op ] each ]
 
 ------------------------------------------------------------------------------
+
 (=> product)
 -- Expected: .. List
   [ [*] 1 fold ]
 
 ------------------------------------------------------------------------------
+
 (=> sum)
 -- Expected: .. List
   [ [+] 0 fold ]
 
 ------------------------------------------------------------------------------
+
 (=> filter)
 -- Expected: .. List List
 -- First list is executed on every element of the second list; it must push a
@@ -169,6 +188,7 @@
     reverse ]
 
 ------------------------------------------------------------------------------
+
 (=> map)
   [ => $map/op
     [] ><
@@ -179,6 +199,9 @@
 ------------------------------------------------------------------------------
 -- Type predicates
 
+-- `value .. value is-list`
+--
+-- Test whether the value is a list, preserving it on the stack.
 [ type? :List         = ] => List?
 [ type? :Boolean      = ] => Boolean?
 [ type? :Number       = ] => Number?
@@ -187,6 +210,7 @@
 [ type? :QuotedSymbol = ] => QuotedSymbol?
 
 ------------------------------------------------------------------------------
+
 (=> rescue)
 -- Expected: .. error-status List
 -- Execute the list only if some error happened.
@@ -197,6 +221,7 @@
         [ <<            ] ] ]
 
 ------------------------------------------------------------------------------
+
 (=> ++)
 -- Expected: .. List List
 -- Concatenate two lists.
@@ -206,12 +231,14 @@
     << ]
 
 ------------------------------------------------------------------------------
+
 (=> append)
 -- Expected: .. List Object
 -- Insert an object at the end of a list.
   [ [] >< cons ++ ]
 
 ------------------------------------------------------------------------------
+
 (=> included?)
   [ -> element
     length? 0 =
@@ -220,6 +247,7 @@
         [ >> (FALSE fold) [ element = or ] ] ] ]
 
 ------------------------------------------------------------------------------
+
 (=> take)
   [ -> nb
     []
@@ -227,6 +255,7 @@
       [ >< uncons -> el >< <- el cons ] ]
 
 ------------------------------------------------------------------------------
+
 (=> split)
   [ -> $split/val
     [[]] ><

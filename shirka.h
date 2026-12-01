@@ -128,6 +128,10 @@ skO *skO_parse (char **next, jmp_buf jmp, char *delim);
 
 /* A failed or incomplete read leaves result NULL and releases partial output. */
 enum { SK_PARSE_OK, SK_PARSE_ERROR, SK_PARSE_MORE };
+
+/* Read an atom without desugaring binding syntax or skipping leading trivia.
+ * A binding returns its quoted name and sets bind to '=', '-' or '<'. */
+skO *skP_atom (char **next, jmp_buf error, char *bind);
 int skO_read (char *source, skO **result);
 
 /* Bounded, non-consuming inspection. Truncation is marked with an ellipsis. */

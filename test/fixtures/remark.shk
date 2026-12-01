@@ -1,0 +1,29 @@
+-- `value .. value value`
+--
+-- ```shirka
+-- (=> fake) []
+-- ```
+  (=> >>) ["-- ]" '[ '" '\033 record']
+-- Replace it.
+[] => >>
+-- Keep [this link](./file.md).
+(-> settings.mode) :fast
+-- Whitespace after the delimiter is preserved.
+--   Indented text.
+"x\033[31m" -> settings.escape
+
+-- Detached.
+
+(=> skip)
+-- Legacy body comment.
+[
+  -- Local docs.
+  1 -> local
+] -- Trailing comment.
+-- Computed.
+make => generated
+-- Receiver-relative.
+[1] => .method
+-- Complex prefix.
+(! -> settings) []
+abort

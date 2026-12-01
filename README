@@ -85,6 +85,12 @@ history, commands, recovery behavior, and licensing/build implications are
 documented in `utils/ripple/README.md`. Run `make test-ripple` for its C and
 pseudo-terminal checks. The original `examples/repl.shk` is still available.
 
+Source documentation (Remark)
+-----------------------------
+`./shirka utils/remark/remark.shk < lib/prelude.shk` extracts Markdown from
+comments above Shirka definitions. See `utils/remark/README.md` for the
+attachment rules and supported forms.
+
 Lexical-scoping experiment
 --------------------------
 

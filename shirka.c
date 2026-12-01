@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "shirka.h"
+void remark_register (skE *env);
 #ifdef SK_RIPPLE
 #include "utils/ripple/ripple.h"
 #endif
@@ -15,7 +16,6 @@ int main (int argc, char const *argv[])
 	skE_init(env);
 
 	if (setjmp(env->jmp)) {
-		printf("Panic mode was set. Aborting.\n");
 #ifdef SK_RIPPLE
 		ripple_free();
 #endif
@@ -32,6 +32,7 @@ int main (int argc, char const *argv[])
 #ifdef SK_RIPPLE
 	ripple_register(env);
 #endif
+	remark_register(env);
 	ast = skO_loadParse(env, "lib/prelude.shk");
 	skE_execList(env, ast, 0);
 

@@ -462,6 +462,28 @@ skO *parse_string_literal (char **next, jmp_buf jmp)
 	return list;
 }
 
+skO *skP_atom (char **next, jmp_buf error, char *bind)
+{
+	skO *obj;
+
+	*bind = '=';
+	if ((obj = parse_op_def(next, error)))
+		return obj;
+	*bind = '-';
+	if ((obj = parse_obj_reserve(next, error)))
+		return obj;
+	*bind = '<';
+	if ((obj = parse_obj_restore(next, error)))
+		return obj;
+	*bind = 0;
+	if ((obj = parse_string_literal(next, error))
+		|| (obj = parse_number(next, error))
+		|| (obj = parse_qidentifier(next, error))
+		|| (obj = parse_path(next, error)))
+		return obj;
+	return parse_character_literal(next, error);
+}
+
 skO *skO_parse (char **next, jmp_buf jmp, char *delim)
 {
 	skO     *obj;                       /* parsed token (or NULL)       */
@@ -473,6 +495,7 @@ skO *skO_parse (char **next, jmp_buf jmp, char *delim)
 	jmp_buf pe;
 	int     status;
 	int     ended     = 0;
+	char    bind;
 
 	consume_leading(&src);
 	if (delim && *src != delim[0])
@@ -532,40 +555,13 @@ skO *skO_parse (char **next, jmp_buf jmp, char *delim)
 				longjmp(pe, SK_PARSE_MORE);
 		}
 
-		/* Handle "reserving operations" syntactic sugar. */
-
-		obj = parse_op_def(&src, pe);
-		if (obj) {
+		obj = skP_atom(&src, pe, &bind);
+		if (bind) {
 			*tail = obj;
 			tail = &obj->next;
-			obj = skO_symbol_new("$=>");
-			goto matched;
+			obj = skO_symbol_new(bind == '=' ? "$=>" : bind == '-' ? "$->" : "$<-");
 		}
-
-		obj = parse_obj_reserve(&src, pe);
-		if (obj) {
-			*tail = obj;
-			tail = &obj->next;
-			obj = skO_symbol_new("$->");
-			goto matched;
-		}
-
-		obj = parse_obj_restore(&src, pe);
-		if (obj) {
-			*tail = obj;
-			tail = &obj->next;
-			obj = skO_symbol_new("$<-");
-			goto matched;
-		}
-
-		/* Handle regular tokens. */
-
-		if ((obj = parse_string_literal(&src, pe))
-			|| (obj = parse_number(&src, pe))
-			|| (obj = parse_qidentifier(&src, pe))
-			|| (obj = parse_path(&src, pe))
-			|| (obj = parse_character_literal(&src, pe))
-			|| (obj = skO_parse(&src, pe, "[]")))
+		if (obj || (obj = skO_parse(&src, pe, "[]")))
 			goto matched;
 
 		/* If everything failed... */
